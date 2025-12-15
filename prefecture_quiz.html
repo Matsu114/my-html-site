@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>都道府県4週クイズ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body {
+  font-family: system-ui, sans-serif;
+  max-width: 600px;
+  margin: auto;
+  padding: 20px;
+}
+
+button {
+  width: 100%;
+  padding: 12px;
+  margin: 6px 0;
+  font-size: 16px;
+}
+
+.timer {
+  font-size: 18px;
+  text-align: right;
+}
+
+.hidden { display: none; }
+
+.word-card {
+  border-bottom: 1px solid #ccc;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+}
+
+@media print {
+  button { display: none; }
+  #print-area {
+    column-count: 4;
+    column-gap: 16px;
+  }
+  .word-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<h1>都道府県4週クイズ</h1>
+
+<!-- スタート画面 -->
+<div id="start">
+  <h2>① リストを選択</h2>
+  <div id="list-buttons"></div>
+
+  <h2>② 出題モードを選択</h2>
+  <button onclick="setMode('PREF_CAP')">都道府県 → 県庁所在地</button>
+  <button onclick="setMode('CAP_PREF')">県庁所在地 → 都道府県</button>
+</div>
+
+<!-- クイズ画面 -->
+<div id="quiz" class="hidden">
+  <div class="timer">残り <span id="time">5</span> 秒</div>
+  <h2 id="question"></h2>
+  <div id="choices"></div>
+</div>
+
+<!-- 結果画面 -->
+<div id="result" class="hidden">
+  <h2 id="result-title"></h2>
+  <ul id="wrong-list"></ul>
+  <button onclick="nextWeek()">次へ</button>
+</div>
+
+<!-- 印刷画面 -->
+<div id="print" class="hidden">
+  <h2>印刷用（4週目で間違えた都道府県）</h2>
+  <div id="print-area"></div>
+  <button onclick="window.print()">印刷</button>
+</div>
+
+<script>
+/* ===== 都道府県データ ===== */
+const prefectureLists = {
+  list001: {
+    name: "都道府県と県庁所在地",
+    words: [
+      { pref:"北海道", capital:"札幌市" },
+      { pref:"岩手県", capital:"盛岡市" },
+      { pref:"宮城県", capital:"仙台市" },
+      { pref:"茨城県", capital:"水戸市" },
+      { pref:"栃木県", capital:"宇都宮市" },
+      { pref:"群馬県", capital:"前橋市" },
+      { pref:"埼玉県", capital:"さいたま市" },
+      { pref:"神奈川県", capital:"横浜市" },
+      { pref:"山梨県", capital:"甲府市" },
+      { pref:"石川県", capital:"金沢市" },
+      { pref:"愛知県", capital:"名古屋市" },
+      { pref:"三重県", capital:"津市" },
+      { pref:"滋賀県", capital:"大津市" },
+      { pref:"兵庫県", capital:"神戸市" },
+      { pref:"島根県", capital:"松江市" },
+      { pref:"香川県", capital:"高松市" },
+      { pref:"愛媛県", capital:"松山市" },
+      { pref:"沖縄県", capital:"那覇市" }
+    ]
+  }
+};
+
+/* ===== 状態管理 ===== */
+let words = [];
+let mode = null;
+let week = 1;
+let current = [];
+let wrong = [];
+let finalWrong = [];
+let index = 0;
+let timer;
+
+/* ===== リスト選択 ===== */
+const listBox = document.getElementById("list-buttons");
+
+Object.keys(prefectureLists).forEach(key => {
+  const btn = document.createElement("button");
+  btn.textContent = prefectureLists[key].name;
+  btn.onclick = () => {
+    words = prefectureLists[key].words;
+    alert(`「${prefectureLists[key].name}」を選択しました`);
+  };
+  listBox.appendChild(btn);
+});
+
+/* ===== モード選択 ===== */
+function setMode(m) {
+  if (!words.length) {
+    alert("先にリストを選択してください");
+    return;
+  }
+  mode = m;
+  startQuiz();
+}
+
+/* ===== クイズ開始 ===== */
+function startQuiz() {
+  week = 1;
+  current = [...words];
+  finalWrong = [];
+  startWeek();
+}
+
+function startWeek() {
+  wrong = [];
+  index = 0;
+
+  document.getElementById("start").classList.add("hidden");
+  document.getElementById("result").classList.add("hidden");
+  document.getElementById("quiz").classList.remove("hidden");
+
+  showQuestion();
+}
+
+/* ===== 問題表示 ===== */
+function showQuestion() {
+  if (index >= current.length) return endWeek();
+
+  const w = current[index];
+
+  const question = mode === "PREF_CAP" ? w.pref : w.capital;
+  const answer  = mode === "PREF_CAP" ? w.capital : w.pref;
+
+  document.getElementById("question").textContent = question;
+
+  const choices = [answer];
+  while (choices.length < 4) {
+    const r = words[Math.floor(Math.random() * words.length)];
+    const c = mode === "PREF_CAP" ? r.capital : r.pref;
+    if (!choices.includes(c)) choices.push(c);
+  }
+
+  choices.sort(() => Math.random() - 0.5);
+
+  const box = document.getElementById("choices");
+  box.innerHTML = "";
+  choices.forEach(c => {
+    const b = document.createElement("button");
+    b.textContent = c;
+    b.onclick = () => answerQuestion(c === answer);
+    box.appendChild(b);
+  });
+
+  startTimer();
+}
+
+/* ===== タイマー ===== */
+function startTimer() {
+  let t = 5;
+  document.getElementById("time").textContent = t;
+
+  clearInterval(timer);
+  timer = setInterval(() => {
+    t--;
+    document.getElementById("time").textContent = t;
+    if (t === 0) {
+      clearInterval(timer);
+      wrong.push(current[index]);
+      index++;
+      showQuestion();
+    }
+  }, 1000);
+}
+
+/* ===== 回答処理 ===== */
+function answerQuestion(correct) {
+  clearInterval(timer);
+  if (!correct) wrong.push(current[index]);
+  index++;
+  showQuestion();
+}
+
+/* ===== 週終了 ===== */
+function endWeek() {
+  document.getElementById("quiz").classList.add("hidden");
+  document.getElementById("result").classList.remove("hidden");
+
+  document.getElementById("result-title").textContent =
+    `${week}週目：間違えた問題`;
+
+  const ul = document.getElementById("wrong-list");
+  ul.innerHTML = "";
+
+  wrong.forEach(w => {
+    const li = document.createElement("li");
+    li.textContent = `${w.pref} → ${w.capital}`;
+    ul.appendChild(li);
+  });
+}
+
+/* ===== 次の週 ===== */
+function nextWeek() {
+  if (week === 1 || week === 2) {
+    current = wrong;
+    week++;
+    startWeek();
+  } else if (week === 3) {
+    current = [...words];
+    week++;
+    startWeek();
+  } else {
+    finalWrong = wrong;
+    showPrint();
+  }
+}
+
+/* ===== 印刷 ===== */
+function showPrint() {
+  document.getElementById("result").classList.add("hidden");
+  document.getElementById("print").classList.remove("hidden");
+
+  const area = document.getElementById("print-area");
+  area.innerHTML = "";
+
+  finalWrong.forEach(w => {
+    area.innerHTML += `
+      <div class="word-card">
+        <strong>${w.pref}</strong><br>
+        ${w.capital}
+      </div>
+    `;
+  });
+}
+</script>
+
+</body>
+</html>
+
